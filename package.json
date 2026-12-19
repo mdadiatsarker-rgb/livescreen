@@ -1,0 +1,15 @@
+{
+  "name": "livescreen",
+  "version": "1.0.0",
+  "private": true,
+  "description": "RemoteDesk relay + mobile viewer (repo-root entry so hosts that build at the root also work)",
+  "scripts": {
+    "start": "node server/server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -279,6 +279,8 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('  RemoteDesk relay up');
   console.log('  ------------------');
   console.log(`  key       : ${KEY}`);
+  console.log(`  port      : ${PORT}`);
+  console.log(`  mobile    : ${MOBILE_DIR}`);
   console.log(`  local     : ${scheme}://127.0.0.1:${PORT}/`);
   for (const { name, address } of lanAddresses()) {
     console.log(`  lan       : ${scheme}://${address}:${PORT}/   (${name})`);
@@ -287,6 +289,16 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log('  Open one of the lan urls on the phone. Agent config.json must point at');
   console.log(`  ws://<this-host>:${PORT}/ws with key ${KEY}`);
   console.log('');
+});
+
+server.on('error', (err) => {
+  console.error(`relay listen failed on port ${PORT}: ${err.code || ''} ${err.message}`);
+  process.exit(1);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('relay uncaught exception:', err);
+  process.exit(1);
 });
 
 process.on('SIGINT', () => { console.log('\nshutting down'); server.close(); process.exit(0); });
