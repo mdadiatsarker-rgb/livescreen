@@ -1,0 +1,16 @@
+# build artifacts
+agent/bin/
+agent/obj/
+dist/
+
+# runtime / secrets
+server/node_modules/
+server/key.txt
+server/bin/
+server/relay-launcher.vbs
+agent/config.json
+
+# misc
+*.log
+*.pdb
+.vs/

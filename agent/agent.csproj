@@ -1,0 +1,37 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net9.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>RemoteDeskAgent</AssemblyName>
+    <RootNamespace>RemoteDesk</RootNamespace>
+    <Platforms>x64</Platforms>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- SIPSorcery 10.0.23 (patched net9 build) + libvpx VP8 encoder; pin Abstractions to the same version so
+         every VideoCodecsEnum value agrees across assemblies. -->
+    <PackageReference Include="SIPSorcery" Version="10.0.23" />
+    <PackageReference Include="SIPSorceryMedia.Abstractions" Version="10.0.23" />
+    <PackageReference Include="SIPSorceryMedia.Encoders" Version="10.0.4" GeneratePathProperty="true" />
+    <PackageReference Include="System.Drawing.Common" Version="9.0.0" />
+  </ItemGroup>
+
+  <!-- libvpx wrapper DLL (x64), embedded so the published exe is a single file -->
+  <ItemGroup>
+    <EmbeddedResource Include="$(PkgSIPSorceryMedia_Encoders)\build\x64\vpxmd.dll" LogicalName="vpxmd.dll" />
+  </ItemGroup>
+
+</Project>

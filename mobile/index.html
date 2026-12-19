@@ -1,0 +1,854 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#0a0c10">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>RemoteDesk</title>
+<style>
+  :root {
+    --bg: #0a0c10;
+    --panel: #12161d;
+    --line: #232a35;
+    --text: #d6dde7;
+    --dim: #78849a;
+    --live: #34d399;
+    --dead: #f87171;
+    --accent: #4b9cff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif;
+    overscroll-behavior: none;
+    touch-action: none;
+    user-select: none; -webkit-user-select: none;
+  }
+
+  #stage { position: fixed; inset: 0; background: var(--bg); }
+  #video {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    object-fit: contain; display: none; background: #05070a;
+    pointer-events: none;
+  }
+  #screen {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    touch-action: none; background: transparent;
+  }
+
+  #hud {
+    position: fixed; top: 0; left: 0; right: 0;
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 12px calc(8px) 12px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    background: linear-gradient(#000c, #0000);
+    font-size: 12px; color: var(--dim);
+    pointer-events: none;
+    transition: opacity .2s;
+    z-index: 10;
+  }
+  #hud .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dead); flex: none; }
+  #hud.live .dot { background: var(--live); box-shadow: 0 0 8px var(--live); }
+  #hud .spacer { flex: 1; }
+  #hud.hide { opacity: 0; }
+  #hud .ctl { pointer-events: auto; display: flex; gap: 6px; flex: none; }
+  #hud .ctl button { padding: 5px 11px; font-size: 12px; min-width: 0; border-radius: 8px; }
+  #hud .ctl button.dim { opacity: .38; }
+
+  #idle {
+    position: fixed; inset: 0; display: grid; place-items: center; z-index: 5;
+  }
+  #idle.hidden { display: none; }
+  #idle button { font-size: 17px; padding: 15px 42px; border-radius: 14px; }
+
+  #bar {
+    position: fixed; left: 0; right: 0; bottom: 0;
+    background: #0d1117f2;
+    border-top: 1px solid var(--line);
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    display: grid; gap: 8px;
+    transform: translateY(0); transition: transform .22s ease;
+    backdrop-filter: blur(12px);
+    z-index: 15;
+  }
+  #bar.collapsed { transform: translateY(calc(100% - 0px)); }
+
+  .row { display: flex; gap: 6px; align-items: center; overflow-x: auto; scrollbar-width: none; }
+  .row::-webkit-scrollbar { display: none; }
+
+  button {
+    appearance: none; border: 1px solid var(--line); background: #171d26;
+    color: var(--text); font: inherit; font-size: 12px;
+    padding: 9px 12px; border-radius: 9px; flex: none;
+    min-width: 42px; cursor: pointer;
+    transition: background .12s, border-color .12s;
+  }
+  button:active { background: #263041; border-color: var(--accent); }
+  button.on { background: var(--accent); border-color: var(--accent); color: #04121f; font-weight: 600; }
+
+  .slider { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 120px; }
+  .slider label { font-size: 11px; color: var(--dim); width: 34px; flex: none; }
+  input[type=range] {
+    -webkit-appearance: none; appearance: none; height: 3px; flex: 1;
+    background: var(--line); border-radius: 2px; outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%;
+    background: var(--accent); cursor: pointer;
+  }
+
+  #kb { position: fixed; opacity: 0.01; width: 1px; height: 1px; left: -9999px; top: 0; }
+
+  #gate {
+    position: fixed; inset: 0; display: grid; place-items: center;
+    background: var(--bg); padding: 24px; z-index: 50;
+  }
+  #gate .card { width: 100%; max-width: 340px; display: grid; gap: 12px; }
+  #gate h1 { font-size: 17px; margin: 0 0 4px; font-weight: 600; letter-spacing: .3px; }
+  #gate p { margin: 0; font-size: 12px; color: var(--dim); }
+  #gate input {
+    width: 100%; padding: 12px 14px; border-radius: 10px;
+    border: 1px solid var(--line); background: #12161d; color: var(--text);
+    font: inherit; font-size: 15px; outline: none;
+  }
+  #gate input:focus { border-color: var(--accent); }
+  #gate button { padding: 13px; font-size: 14px; border-radius: 10px; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: 96px; transform: translateX(-50%) translateY(8px);
+    background: #1b2330; border: 1px solid var(--line); color: var(--text);
+    padding: 8px 14px; border-radius: 20px; font-size: 12px;
+    opacity: 0; transition: opacity .18s, transform .18s; pointer-events: none; z-index: 40;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  #cursor {
+    position: fixed; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+    border: 1.5px solid #fff9; border-radius: 50%; pointer-events: none;
+    box-shadow: 0 0 0 1px #0008, 0 0 12px #000a; opacity: 0;
+    transition: opacity .15s; z-index: 20;
+  }
+  #cursor.show { opacity: 1; }
+
+  #side-rc {
+    position: fixed; right: 0; bottom: 132px; z-index: 4;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; width: 54px; height: 70px; padding: 0; min-width: 0;
+    border-radius: 14px 0 0 14px;
+    border: 1px solid var(--accent); border-right: 0;
+    background: #1b2534e6; color: var(--text);
+    font-size: 17px; font-weight: 700; line-height: 1;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 18px #0008;
+  }
+  #side-rc small { font-size: 8px; font-weight: 600; letter-spacing: .7px; color: var(--dim); }
+  #side-rc:active { background: var(--accent); border-color: var(--accent); color: #04121f; }
+  #side-rc:active small { color: #04121f; }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <video id="video" playsinline autoplay muted></video>
+  <canvas id="screen"></canvas>
+</div>
+<div id="cursor"></div>
+<button id="side-rc" aria-label="Right click"><span>R</span><small>CLICK</small></button>
+
+<div id="hud">
+  <span class="dot"></span>
+  <span id="status">connecting</span>
+  <span class="spacer"></span>
+  <span id="stats"></span>
+  <span class="ctl">
+    <button id="btn-start">▶ Start</button>
+    <button id="btn-stop">■ Stop</button>
+  </span>
+</div>
+
+<div id="idle"><button id="idle-start">▶ Start</button></div>
+
+<div id="bar" class="collapsed">
+  <div class="row">
+    <button id="btn-kb">⌨ Keys</button>
+    <button id="btn-collapse">▾</button>
+    <button data-key="27">Esc</button>
+    <button data-key="9">Tab</button>
+    <button data-key="13">⏎</button>
+    <button data-key="8">⌫</button>
+    <button data-key="46">Del</button>
+    <button data-key="91">⊞</button>
+    <button data-key="37">←</button>
+    <button data-key="38">↑</button>
+    <button data-key="39">→</button>
+    <button data-key="40">↓</button>
+    <button id="btn-right">R-click</button>
+    <button id="btn-mid">M-click</button>
+    <button id="btn-full">⛶</button>
+  </div>
+  <div class="row">
+    <div class="slider">
+      <label>Qual</label>
+      <input id="q" type="range" min="25" max="90" step="5" value="55">
+    </div>
+    <div class="slider">
+      <label>FPS</label>
+      <input id="f" type="range" min="30" max="60" step="1" value="30">
+    </div>
+  </div>
+</div>
+
+<input id="kb" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+<div id="toast"></div>
+
+<div id="gate">
+  <div class="card">
+    <h1>RemoteDesk</h1>
+    <p>Enter the access key from the PC.</p>
+    <input id="gate-key" placeholder="access key" autocomplete="off" spellcheck="false">
+    <button id="gate-go">Connect</button>
+  </div>
+</div>
+
+<script>window.RD_KEY = "__RD_KEY__";</script>
+<script>
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const canvas = $('screen');
+  const video = $('video');
+  // alpha must stay true: the canvas sits over the <video> as a transparent input overlay
+  const ctx = canvas.getContext('2d', { alpha: true, desynchronized: true });
+  const hud = $('hud'), statusEl = $('status'), statsEl = $('stats');
+  const bar = $('bar'), cursor = $('cursor'), kb = $('kb'), toastEl = $('toast');
+
+  // ---------------------------------------------------------------- state
+
+  const S = {
+    ws: null,
+    key: '',
+    hostUp: false,
+    screenW: 1920,
+    screenH: 1080,
+    viewerId: 0,
+    mode: 'pending',      // pending | webrtc | jpeg
+    pc: null,             // RTCPeerConnection (webrtc mode)
+    pendingOffer: null,   // sdp that arrived before welcome gave us a viewer id
+    fallbackTimer: 0,
+    latest: null,         // ImageBitmap of newest JPEG frame
+    decoding: false,
+    dirty: true,
+    lastFrameAt: 0,
+    frames: 0,
+    bytes: 0,
+    statAt: performance.now(),
+    backoff: 800,
+    running: false,
+    moveAt: 0,
+    pendingMove: null,
+    at: { x: 0.5, y: 0.5 },  // last desktop position pointed at (normalized)
+    pointerStart: null,
+    dragging: false,
+    longPress: 0,
+    moved: false
+  };
+
+  // ---------------------------------------------------------------- connect
+
+  function wsUrl() {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    return `${proto}//${location.host}/ws?role=viewer&key=${encodeURIComponent(S.key)}`;
+  }
+
+  function resetTransport() {
+    clearTimeout(S.fallbackTimer);
+    try { S.pc?.close(); } catch {}
+    S.pc = null;
+    S.viewerId = 0;
+    S.pendingOffer = null;
+    S.mode = 'pending';
+    S.hostUp = false;
+    video.style.display = 'none';
+    video.srcObject = null;
+    S.latest?.close?.();
+    S.latest = null;
+    S.dirty = true;
+    clearCanvas();
+    canvas.style.display = 'block';
+  }
+
+  function connect() {
+    if (!S.key) return;
+    try { S.ws?.close(); } catch {}
+    resetTransport();
+
+    let ws;
+    try { ws = new WebSocket(wsUrl()); } catch { retry(); return; }
+    ws.binaryType = 'arraybuffer';
+    S.ws = ws;
+    setStatus('connecting…', false);
+
+    ws.onopen = () => {
+      S.backoff = 800;
+      setStatus('waiting for pc', false);
+    };
+
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === 'string') {
+        handleControl(ev.data);
+      } else {
+        handleFrame(ev.data);
+      }
+    };
+
+    ws.onclose = () => {
+      if (S.ws !== ws) return;
+      S.hostUp = false;
+      setStatus('offline', false);
+      if (S.running) retry();
+    };
+
+    ws.onerror = () => {};
+  }
+
+  function retry() {
+    const wait = S.backoff;
+    S.backoff = Math.min(S.backoff * 1.7, 8000);
+    setTimeout(() => { if (S.running) connect(); }, wait);
+  }
+
+  function startSession() {
+    if (S.running) return;
+    S.running = true;
+    S.backoff = 400;
+    updateControls();
+    connect();
+  }
+
+  function stopSession() {
+    S.running = false;
+    try { S.ws?.close(); } catch {}
+    S.ws = null;
+    resetTransport();
+    statsEl.textContent = '';
+    setStatus('stopped', false);
+    updateControls();
+  }
+
+  function updateControls() {
+    const on = S.running;
+    $('btn-start').classList.toggle('dim', on);
+    $('btn-stop').classList.toggle('dim', !on);
+    $('idle').classList.toggle('hidden', on);
+  }
+
+  function handleControl(text) {
+    let msg;
+    try { msg = JSON.parse(text); } catch { return; }
+
+    switch (msg.t) {
+      case 'welcome':
+        S.viewerId = msg.id;
+        if (S.pendingOffer) {
+          const offer = S.pendingOffer;
+          S.pendingOffer = null;
+          startWebRtc(offer);
+        }
+        break;
+      case 'host-up':
+        S.hostUp = true;
+        setStatus('live', true);
+        send({ t: 'q', v: +$('q').value });
+        send({ t: 'fps', v: +$('f').value });
+        break;
+      case 'host-down':
+        S.hostUp = false;
+        setStatus('pc offline', false);
+        break;
+      case 'res':
+        S.screenW = msg.w; S.screenH = msg.h; S.dirty = true;
+        break;
+      case 'sdp':
+        if (!S.viewerId) { S.pendingOffer = msg.sdp; break; }
+        startWebRtc(msg.sdp);
+        break;
+      case 'webrtc-unavailable':
+        useFallback('relay stream');
+        break;
+      case 'webrtc-ok':
+        break;
+    }
+  }
+
+  // ---------------------------------------------------------------- JPEG path
+
+  function handleFrame(buffer) {
+    if (S.mode === 'webrtc') return;          // video element owns the screen now
+    S.bytes += buffer.byteLength;
+    S.frames++;
+
+    if (!S.hostUp) { S.hostUp = true; setStatus('live', true); }
+    if (S.mode !== 'jpeg') S.mode = 'jpeg';
+
+    if (S.decoding) return;                   // drop frames while the decoder is busy
+
+    S.decoding = true;
+    const blob = new Blob([buffer], { type: 'image/jpeg' });
+    createImageBitmap(blob).then((bmp) => {
+      S.latest?.close?.();
+      S.latest = bmp;
+      S.dirty = true;
+      S.decoding = false;
+    }).catch(() => { S.decoding = false; });
+  }
+
+  // ---------------------------------------------------------------- WebRTC path
+
+  function startWebRtc(offerSdp) {
+    clearTimeout(S.fallbackTimer);
+    if (S.pc) { try { S.pc.close(); } catch {} S.pc = null; }
+
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+    });
+    S.pc = pc;
+    S.mode = 'pending';
+    setStatus('negotiating…', false);
+
+    pc.ontrack = (ev) => {
+      if (S.pc !== pc) return;
+      const stream = ev.streams && ev.streams[0] ? ev.streams[0] : new MediaStream([ev.track]);
+      video.srcObject = stream;
+      video.style.display = 'block';
+      video.play().catch(() => {});
+      enterWebRtc(pc);
+    };
+
+    pc.onicecandidate = (ev) => {
+      if (ev.candidate && S.pc === pc) {
+        send({
+          t: 'cand',
+          from: S.viewerId,
+          c: ev.candidate.candidate,
+          mid: ev.candidate.sdpMid,
+          idx: ev.candidate.sdpMLineIndex
+        });
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (S.pc !== pc) return;
+      const st = pc.connectionState;
+      if (st === 'connected') { clearTimeout(S.fallbackTimer); enterWebRtc(pc); }
+      else if (st === 'failed' || st === 'closed') useFallback();
+    };
+
+    pc.oniceconnectionstatechange = () => {
+      if (S.pc !== pc) return;
+      const st = pc.iceConnectionState;
+      if (st === 'failed') useFallback();
+    };
+
+    pc.setRemoteDescription({ type: 'offer', sdp: offerSdp })
+      .then(() => pc.createAnswer())
+      .then((ans) => pc.setLocalDescription(ans))
+      .then(() => send({ t: 'answer', from: S.viewerId, sdp: pc.localDescription.sdp }))
+      .catch(() => useFallback());
+
+    // if media does not connect in time, fall back to the JPEG relay
+    clearTimeout(S.fallbackTimer);
+    S.fallbackTimer = setTimeout(() => {
+      if (S.pc === pc && pc.connectionState !== 'connected') useFallback();
+    }, 7000);
+  }
+
+  function enterWebRtc(pc) {
+    if (S.pc !== pc) return;
+    if (S.mode === 'webrtc') return;
+    S.mode = 'webrtc';
+    S.hostUp = true;
+    video.style.display = 'block';
+    clearCanvas();
+    S.latest?.close?.(); S.latest = null;
+    setStatus('live · rtc', true);
+    watchVideoFrames();
+  }
+
+  function watchVideoFrames() {
+    if (!('requestVideoFrameCallback' in video)) return;
+    const tick = () => {
+      if (S.mode !== 'webrtc') return;
+      S.frames++;
+      S.lastFrameAt = performance.now();
+      video.requestVideoFrameCallback(tick);
+    };
+    video.requestVideoFrameCallback(tick);
+  }
+
+  function useFallback(reason) {
+    if (S.mode === 'jpeg') return;
+    clearTimeout(S.fallbackTimer);
+    try { S.pc?.close(); } catch {}
+    S.pc = null;
+    S.mode = 'jpeg';
+    video.style.display = 'none';
+    video.srcObject = null;
+    canvas.style.display = 'block';
+    send({ t: 'fallback', from: S.viewerId });
+    if (reason) toast(reason);
+    setStatus(S.hostUp ? 'live · relay' : 'waiting for pc', S.hostUp);
+  }
+
+  // ---------------------------------------------------------------- ws send
+
+  function send(obj) {
+    if (S.ws && S.ws.readyState === 1) {
+      try { S.ws.send(JSON.stringify(obj)); } catch {}
+    }
+  }
+
+  function setStatus(text, live) {
+    statusEl.textContent = text;
+    hud.classList.toggle('live', !!live);
+  }
+
+  let toastTimer = 0;
+  function toast(text) {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1400);
+  }
+
+  // ---------------------------------------------------------------- render
+
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    S.dirty = true;
+  }
+
+  function clearCanvas() {
+    ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+  }
+
+  function imageRect() {
+    const cw = canvas.clientWidth, ch = canvas.clientHeight;
+    const sw = S.screenW || 16, sh = S.screenH || 9;
+    const scale = Math.min(cw / sw, ch / sh);
+    const w = sw * scale, h = sh * scale;
+    return { x: (cw - w) / 2, y: (ch - h) / 2, w, h };
+  }
+
+  function render() {
+    requestAnimationFrame(render);
+
+    if (S.mode !== 'webrtc' && S.dirty && S.latest) {
+      S.dirty = false;
+      const r = imageRect();
+      ctx.fillStyle = '#05070a';
+      ctx.fillRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'medium';
+      ctx.drawImage(S.latest, r.x, r.y, r.w, r.h);
+    }
+
+    const now = performance.now();
+    if (now - S.statAt > 1000) {
+      const secs = (now - S.statAt) / 1000;
+      const fps = (S.frames / secs).toFixed(0);
+      if (!S.hostUp) statsEl.textContent = '';
+      else if (S.mode === 'webrtc') statsEl.textContent = `rtc · ${fps} fps`;
+      else statsEl.textContent = `relay · ${fps} fps · ${(S.bytes / 1024 / secs).toFixed(0)} KB/s`;
+      S.frames = 0; S.bytes = 0; S.statAt = now;
+
+      // stale WebRTC video -> drop to relay
+      if (S.mode === 'webrtc' && 'requestVideoFrameCallback' in video &&
+          now - S.lastFrameAt > 4000 && S.lastFrameAt > 0) {
+        useFallback('rtc stalled, using relay');
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- input
+
+  function norm(clientX, clientY) {
+    const box = canvas.getBoundingClientRect();
+    const r = imageRect();
+    const x = (clientX - box.left - r.x) / r.w;
+    const y = (clientY - box.top - r.y) / r.h;
+    return { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+  }
+
+  function moveTo(clientX, clientY, force) {
+    const p = norm(clientX, clientY);
+    S.at = p;
+    cursor.style.left = clientX + 'px';
+    cursor.style.top = clientY + 'px';
+    cursor.classList.add('show');
+
+    const now = performance.now();
+    if (!force && now - S.moveAt < 12) { S.pendingMove = p; return; }
+    S.moveAt = now;
+    S.pendingMove = null;
+    send({ t: 'm', x: +p.x.toFixed(5), y: +p.y.toFixed(5) });
+  }
+
+  setInterval(() => {
+    if (S.pendingMove) {
+      send({ t: 'm', x: +S.pendingMove.x.toFixed(5), y: +S.pendingMove.y.toFixed(5) });
+      S.pendingMove = null;
+    }
+  }, 16);
+
+  function clickAt(p, btn) {
+    S.at = p;
+    send({ t: 'm', x: +p.x.toFixed(5), y: +p.y.toFixed(5) });
+    send({ t: 'b', btn, down: true });
+    setTimeout(() => send({ t: 'b', btn, down: false }), 45);
+  }
+
+  function click(clientX, clientY, btn) {
+    clickAt(norm(clientX, clientY), btn);
+  }
+
+  const pointers = new Map();
+  let scrollAnchor = null;
+
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.size === 1) {
+      S.pointerStart = { x: e.clientX, y: e.clientY, t: performance.now() };
+      S.dragging = false;
+      S.moved = false;
+      moveTo(e.clientX, e.clientY, true);
+      clearTimeout(S.longPress);
+      S.longPress = setTimeout(() => {
+        if (!S.moved && !S.dragging) {
+          click(e.clientX, e.clientY, 2);      // long press -> right click
+          S.pointerStart = null;
+          if (navigator.vibrate) navigator.vibrate(18);
+        }
+      }, 560);
+    } else if (pointers.size === 2) {
+      clearTimeout(S.longPress);
+      if (S.dragging) { send({ t: 'b', btn: 0, down: false }); S.dragging = false; }
+      S.pointerStart = null;
+      const [a, b] = [...pointers.values()];
+      scrollAnchor = { y: (a.y + b.y) / 2 };
+    }
+  }, { passive: false });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.size >= 2 && scrollAnchor) {
+      const [a, b] = [...pointers.values()];
+      const y = (a.y + b.y) / 2;
+      const dy = scrollAnchor.y - y;
+      if (Math.abs(dy) > 6) {
+        send({ t: 'w', d: Math.round(dy * 3) });
+        scrollAnchor.y = y;
+      }
+      return;
+    }
+
+    if (S.pointerStart) {
+      const dx = e.clientX - S.pointerStart.x;
+      const dy = e.clientY - S.pointerStart.y;
+      if (!S.moved && Math.hypot(dx, dy) > 8) {
+        S.moved = true;
+        clearTimeout(S.longPress);
+        send({ t: 'b', btn: 0, down: true });
+        S.dragging = true;
+      }
+    }
+
+    moveTo(e.clientX, e.clientY, S.dragging);
+  }, { passive: false });
+
+  function endPointer(e) {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.delete(e.pointerId);
+
+    if (pointers.size === 0) {
+      clearTimeout(S.longPress);
+      if (S.dragging) {
+        send({ t: 'b', btn: 0, down: false });
+        S.dragging = false;
+      } else if (S.pointerStart && !S.moved) {
+        const held = performance.now() - S.pointerStart.t;
+        if (held < 560) click(e.clientX, e.clientY, 0);
+      }
+      S.pointerStart = null;
+      scrollAnchor = null;
+    } else if (pointers.size === 1) {
+      scrollAnchor = null;
+    }
+  }
+
+  canvas.addEventListener('pointerup', endPointer);
+  canvas.addEventListener('pointercancel', endPointer);
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    send({ t: 'w', d: Math.round(-e.deltaY * 1.2), h: Math.abs(e.deltaX) > Math.abs(e.deltaY) });
+  }, { passive: false });
+
+  // ---------------------------------------------------------------- keyboard
+
+  const VK = {
+    Escape: 27, Tab: 9, Enter: 13, Backspace: 8, Delete: 46, Space: 32,
+    ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
+    Home: 36, End: 35, PageUp: 33, PageDown: 34, Insert: 45,
+    Shift: 16, Control: 17, Alt: 18, Meta: 91, CapsLock: 20,
+    F1: 112, F2: 113, F3: 114, F4: 115, F5: 116, F6: 117,
+    F7: 118, F8: 119, F9: 120, F10: 121, F11: 122, F12: 123
+  };
+
+  function keyTap(vk) {
+    send({ t: 'k', vk, down: true });
+    setTimeout(() => send({ t: 'k', vk, down: false }), 30);
+  }
+
+  document.querySelectorAll('[data-key]').forEach((b) => {
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      keyTap(+b.dataset.key);
+      b.blur();
+    });
+  });
+
+  kb.addEventListener('input', () => {
+    if (kb.value) {
+      send({ t: 'txt', s: kb.value });
+      kb.value = '';
+    }
+  });
+
+  kb.addEventListener('keydown', (e) => {
+    const vk = VK[e.key];
+    if (vk) {
+      e.preventDefault();
+      keyTap(vk);
+      return;
+    }
+    if (e.key.length === 1 && (e.ctrlKey || e.altKey || e.metaKey)) {
+      e.preventDefault();
+      const mods = [];
+      if (e.ctrlKey) mods.push(17);
+      if (e.altKey) mods.push(18);
+      if (e.metaKey) mods.push(91);
+      const code = e.key.toUpperCase().charCodeAt(0);
+      mods.forEach((m) => send({ t: 'k', vk: m, down: true }));
+      keyTap(code);
+      mods.reverse().forEach((m) => send({ t: 'k', vk: m, down: false }));
+    }
+  });
+
+  $('btn-kb').addEventListener('click', () => {
+    kb.value = '';
+    kb.focus();
+    toast('keyboard open');
+  });
+
+  $('side-rc').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    clickAt(S.at, 2);                 // right-click where the cursor already points
+    if (navigator.vibrate) navigator.vibrate(12);
+  });
+  $('btn-right').addEventListener('click', () => clickAt(S.at, 2));
+  $('btn-mid').addEventListener('click', () => clickAt(S.at, 1));
+
+  // ---------------------------------------------------------------- chrome
+
+  $('btn-collapse').addEventListener('click', () => {
+    bar.classList.toggle('collapsed');
+    $('btn-collapse').textContent = bar.classList.contains('collapsed') ? '▴' : '▾';
+  });
+
+  $('btn-full').addEventListener('click', async () => {
+    try {
+      if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+      else await document.exitFullscreen();
+    } catch { toast('fullscreen blocked'); }
+  });
+
+  let qTimer = 0;
+  $('q').addEventListener('input', () => {
+    clearTimeout(qTimer);
+    qTimer = setTimeout(() => send({ t: 'q', v: +$('q').value }), 120);
+  });
+
+  let fTimer = 0;
+  $('f').addEventListener('input', () => {
+    clearTimeout(fTimer);
+    fTimer = setTimeout(() => send({ t: 'fps', v: +$('f').value }), 120);
+  });
+
+  $('btn-start').addEventListener('click', startSession);
+  $('idle-start').addEventListener('click', startSession);
+  $('btn-stop').addEventListener('click', stopSession);
+
+  // ---------------------------------------------------------------- boot
+
+  function start(key) {
+    S.key = key;
+    localStorage.setItem('rd.key', key);
+    $('gate').style.display = 'none';
+    setStatus('ready', false);
+    updateControls();
+  }
+
+  const params = new URLSearchParams(location.search);
+  const urlKey = params.get('key');
+  const pageKey = (typeof window.RD_KEY === 'string' && window.RD_KEY &&
+                   window.RD_KEY !== '__RD_KEY__') ? window.RD_KEY : '';
+  const savedKey = localStorage.getItem('rd.key');
+  // the relay injects RD_KEY into the page, so https://host/ alone is enough;
+  // an explicit ?key= or a saved key is only a fallback (static hosting / custom relay)
+  const bootKey = urlKey || pageKey || savedKey;
+
+  if (bootKey) {
+    start(bootKey);
+    if (urlKey) history.replaceState(null, '', location.pathname); // keep the key out of the address bar
+  } else {
+    $('gate-go').addEventListener('click', () => {
+      const v = $('gate-key').value.trim();
+      if (v) start(v);
+    });
+    $('gate-key').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') $('gate-go').click();
+    });
+  }
+
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', () => setTimeout(resize, 250));
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && S.running) {
+      if (!S.ws || S.ws.readyState > 1) { S.backoff = 400; connect(); }
+    }
+  });
+
+  if ('wakeLock' in navigator) {
+    navigator.wakeLock.request('screen').catch(() => {});
+  }
+
+  resize();
+  render();
+})();
+</script>
+</body>
+</html>
