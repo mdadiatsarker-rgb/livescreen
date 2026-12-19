@@ -73,27 +73,31 @@ internal sealed class WsOut
 
     public WsOut(System.Net.WebSockets.ClientWebSocket ws) => _ws = ws;
 
-    public async Task SendTextAsync(string text)
+    public Task SendTextAsync(string text)
     {
         var bytes = System.Text.Encoding.UTF8.GetBytes(text);
-        await _gate.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            await _ws.SendAsync(new ArraySegment<byte>(bytes),
-                System.Net.WebSockets.WebSocketMessageType.Text, true, CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-        finally { _gate.Release(); }
+        return SendAsync(new ArraySegment<byte>(bytes), System.Net.WebSockets.WebSocketMessageType.Text);
     }
 
-    public async Task SendBinaryAsync(byte[] data)
+    public Task SendBinaryAsync(byte[] data)
     {
-        await _gate.WaitAsync().ConfigureAwait(false);
+        return SendAsync(new ArraySegment<byte>(data), System.Net.WebSockets.WebSocketMessageType.Binary);
+    }
+
+    // every send is bounded: a dead socket must abort the session instead of hanging the loop
+    private async Task SendAsync(ArraySegment<byte> buf, System.Net.WebSockets.WebSocketMessageType type)
+    {
+        if (!await _gate.WaitAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false))
+            throw new TimeoutException("ws send gate timeout");
         try
         {
-            await _ws.SendAsync(new ArraySegment<byte>(data),
-                System.Net.WebSockets.WebSocketMessageType.Binary, true, CancellationToken.None)
-                .ConfigureAwait(false);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            await _ws.SendAsync(buf, type, true, timeout.Token).ConfigureAwait(false);
+        }
+        catch
+        {
+            try { _ws.Abort(); } catch { }
+            throw;
         }
         finally { _gate.Release(); }
     }

@@ -503,6 +503,7 @@ internal sealed class SessionState
     public volatile int ViewerCount;
     public volatile bool Alive = true;
     public volatile int MaxWidth;
+    public long LastRecvMs;
     public readonly System.Collections.Concurrent.ConcurrentDictionary<int, VideoLink> Links = new();
     public readonly System.Collections.Concurrent.ConcurrentDictionary<int, byte> Fallback = new();
 }
@@ -540,7 +541,7 @@ internal static class Program
                 await RunSession(cfg, cts.Token);
                 backoff = 1000;
             }
-            catch (OperationCanceledException) { break; }
+            catch (OperationCanceledException) when (cts.IsCancellationRequested) { break; }
             catch (Exception ex)
             {
                 Log($"session ended: {ex.GetType().Name} {ex.Message}");
@@ -568,10 +569,19 @@ internal static class Program
 
         using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token))
         {
-            connectCts.CancelAfter(TimeSpan.FromSeconds(10));
-            await ws.ConnectAsync(uri, connectCts.Token);
+            var connectTask = ws.ConnectAsync(uri, connectCts.Token);
+            var finished = await Task.WhenAny(connectTask, Task.Delay(TimeSpan.FromSeconds(10)));
+            if (finished != connectTask)
+            {
+                // a stuck TLS/DNS handshake can ignore cancellation; abort hard and retry
+                try { connectCts.Cancel(); } catch { }
+                try { ws.Abort(); } catch { }
+                throw new TimeoutException("connect timed out");
+            }
+            await connectTask;
         }
         Log($"connected {uri.GetLeftPart(UriPartial.Path)}");
+        state.LastRecvMs = Environment.TickCount64;
 
         var output = new WsOut(ws);
         var injector = new InputInjector();
@@ -606,6 +616,21 @@ internal static class Program
                 webrtc = true
             }));
 
+            // app-level ping: the relay answers pong, so the watchdog below detects a dead
+            // connection even when no data is flowing (Render restarts, NAT drops, sleep)
+            var pinger = Task.Run(async () =>
+            {
+                try
+                {
+                    while (!cts.IsCancellationRequested && ws.State == WebSocketState.Open)
+                    {
+                        await Task.Delay(15000, cts.Token);
+                        await output.SendTextAsync("{\"t\":\"ping\"}");
+                    }
+                }
+                catch { }
+            });
+
             var stage = new Stopwatch();
             var statSw = Stopwatch.StartNew();
             long statFrames = 0;
@@ -614,6 +639,13 @@ internal static class Program
 
             while (!cts.IsCancellationRequested && ws.State == WebSocketState.Open && state.Alive)
             {
+                if (Environment.TickCount64 - state.LastRecvMs > 60000)
+                {
+                    Log("relay silent for 60s, reconnecting");
+                    try { ws.Abort(); } catch { }
+                    break;
+                }
+
                 if (state.ViewerCount <= 0)
                 {
                     foreach (var id in state.Links.Keys) links.ViewerLeft(id);
@@ -718,7 +750,7 @@ internal static class Program
             capCts.Cancel();
             try { await produce; } catch { }
             cts.Cancel();
-            try { await receive; } catch { }
+            try { await Task.WhenAll(receive, pinger); } catch { }
         }
         finally
         {
@@ -807,6 +839,7 @@ internal static class Program
                 do
                 {
                     res = await ws.ReceiveAsync(new ArraySegment<byte>(buf), ct);
+                    state.LastRecvMs = Environment.TickCount64;
                     if (res.MessageType == WebSocketMessageType.Close)
                     {
                         state.Alive = false;

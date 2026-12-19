@@ -190,6 +190,11 @@ wss.on('connection', (ws, req) => {
       }
       // host -> viewer(s): {"to": <viewerId>} targets one, otherwise broadcast
       const text = data.toString();
+      // app-level heartbeat: agent sends {"t":"ping"} and expects {"t":"pong"} to detect dead links
+      if (text === '{"t":"ping"}') {
+        try { ws.send('{"t":"pong"}'); } catch { }
+        return;
+      }
       let target = null;
       try {
         const m = JSON.parse(text);
@@ -225,8 +230,13 @@ wss.on('connection', (ws, req) => {
 
     ws.on('message', (data, isBinary) => {
       if (isBinary) return;
+      const text = data.toString();
+      if (text === '{"t":"ping"}') {
+        try { ws.send('{"t":"pong"}'); } catch { }
+        return;
+      }
       if (r.host && r.host.readyState === 1) {
-        try { r.host.send(data.toString()); } catch { }
+        try { r.host.send(text); } catch { }
       }
     });
 

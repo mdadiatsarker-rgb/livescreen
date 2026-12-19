@@ -33,12 +33,11 @@
     user-select: none; -webkit-user-select: none;
   }
 
-  #stage { position: fixed; inset: 0; background: var(--bg); }
+  #stage { position: fixed; inset: 0; background: var(--bg); overflow: hidden; }
   #video {
-    position: absolute; inset: 0; width: 100%; height: 100%;
-    object-fit: contain; display: none; background: #05070a;
+    position: absolute; left: 0; top: 0; width: 100%; height: 100%;
+    object-fit: contain; display: none; background: transparent;
     pointer-events: none;
-    transform-origin: 50% 50%; will-change: transform;
   }
   #screen {
     position: absolute; inset: 0; width: 100%; height: 100%;
@@ -163,16 +162,19 @@
   #side-rc:active small { color: #04121f; }
 
   /* full screen: only the remote PC screen, no UI chrome */
+  html:fullscreen, html:-webkit-full-screen {
+    background: #000; width: 100%; height: 100%; overflow: hidden;
+  }
   body.fs #hud, body.fs #bar, body.fs #side-rc, body.fs #idle,
   body.fs #cursor, body.fs #toast, body.fs #install { display: none !important; }
-  body.fs #stage { background: #000; }
+  body.fs #stage { background: #000; width: 100vw; height: 100vh; height: 100dvh; }
   #fs-exit {
     display: none; position: fixed; z-index: 60;
     top: max(8px, env(safe-area-inset-top)); right: 8px;
     width: 42px; height: 42px; padding: 0; min-width: 0;
     border-radius: 12px; border: 1px solid #ffffff30;
     background: #00000073; color: #fff; font-size: 17px; line-height: 1;
-    opacity: .28; transition: opacity .2s;
+    opacity: .45; transition: opacity .2s;
   }
   #fs-exit:active { opacity: 1; background: #000000b3; }
   body.fs #fs-exit { display: block; }
@@ -422,6 +424,7 @@
     S.ws = null;
     resetTransport();
     resetZoom();
+    if (document.body.classList.contains('fs')) exitFs();
     statsEl.textContent = '';
     setStatus('stopped', false);
     updateControls();
@@ -459,6 +462,7 @@
         break;
       case 'res':
         S.screenW = msg.w; S.screenH = msg.h; S.dirty = true;
+        clampPan(); syncView();
         break;
       case 'sdp':
         if (!S.viewerId) { S.pendingOffer = msg.sdp; break; }
@@ -649,7 +653,15 @@
   }
 
   function syncView() {
-    video.style.transform = `translate(${S.panX}px, ${S.panY}px) scale(${S.zoom})`;
+    // size/position the video by layout (not CSS transform): Android Chrome's video surface
+    // can go black when a transformed <video> is re-composited (e.g. entering fullscreen)
+    const cw = canvas.clientWidth, ch = canvas.clientHeight;
+    const r = imageRect();
+    const vw = r.w * S.zoom, vh = r.h * S.zoom;
+    video.style.left = (cw / 2 - vw / 2 + S.panX) + 'px';
+    video.style.top = (ch / 2 - vh / 2 + S.panY) + 'px';
+    video.style.width = vw + 'px';
+    video.style.height = vh + 'px';
     const label = Math.round(S.zoom * 10) / 10;
     $('zoom-reset').textContent = (label === 1 ? '1' : label) + '×';
     S.dirty = true;
@@ -991,11 +1003,15 @@
 
   let fsNative = false;
   function enterFs() {
+    if (!S.running) { toast('start the screen first'); return; }
     document.body.classList.add('fs');
+    resize();
+    setTimeout(resize, 120);
+    setTimeout(resize, 350);
     const el = document.documentElement;
     if (el.requestFullscreen && !document.fullscreenElement) {
       el.requestFullscreen({ navigationUI: 'hide' })
-        .then(() => { fsNative = true; })
+        .then(() => { fsNative = true; resize(); })
         .catch(() => {});
     }
   }
@@ -1005,6 +1021,7 @@
     if (document.fullscreenElement && document.exitFullscreen) {
       document.exitFullscreen().catch(() => {});
     }
+    setTimeout(resize, 60);
   }
   $('btn-full').addEventListener('click', enterFs);
   $('fs-exit').addEventListener('click', exitFs);
@@ -1016,6 +1033,8 @@
       fsNative = false;
       document.body.classList.remove('fs');
     }
+    resize();
+    setTimeout(resize, 150);
   });
 
   let qTimer = 0;
@@ -1037,12 +1056,7 @@
   // ---------------------------------------------------------------- install (PWA)
 
   let deferredInstall = null;
-  const INSTALL_SNOOZE_MS = 3 * 24 * 3600 * 1000;
 
-  function installDismissed() {
-    const t = +(localStorage.getItem('rd.install.hide') || 0);
-    return t > 0 && Date.now() - t < INSTALL_SNOOZE_MS;
-  }
   function isStandalone() {
     return (window.matchMedia && (matchMedia('(display-mode: standalone)').matches ||
             matchMedia('(display-mode: fullscreen)').matches)) || navigator.standalone === true;
@@ -1051,12 +1065,12 @@
     return /Android|iPhone|iPad|iPod|Mobile|SamsungBrowser|Opera Mini|MiuiBrowser/i.test(navigator.userAgent || '') ||
            ((navigator.maxTouchPoints || 0) > 1 && window.matchMedia && matchMedia('(pointer: coarse)').matches);
   }
-  function hideInstall(save) {
+  // ask on every visit in a browser tab; the installed app (standalone) stays silent
+  function hideInstall() {
     $('install').classList.add('hidden');
-    if (save) localStorage.setItem('rd.install.hide', String(Date.now()));
   }
   function showInstall() {
-    if (!isMobileDevice() || isStandalone() || installDismissed()) return;
+    if (!isMobileDevice() || isStandalone()) return;
     $('install').classList.remove('hidden');
   }
 
@@ -1067,18 +1081,18 @@
   });
   window.addEventListener('appinstalled', () => {
     deferredInstall = null;
-    hideInstall(true);
+    hideInstall();
     toast('app installed');
   });
 
-  $('install-x').addEventListener('click', () => hideInstall(true));
+  $('install-x').addEventListener('click', () => hideInstall());
   $('install-go').addEventListener('click', async () => {
     if (deferredInstall) {
       try {
         deferredInstall.prompt();
         const choice = await deferredInstall.userChoice;
         deferredInstall = null;
-        if (choice && choice.outcome === 'accepted') { hideInstall(true); return; }
+        if (choice && choice.outcome === 'accepted') { hideInstall(); return; }
         return;
       } catch {}
     }
@@ -1092,7 +1106,7 @@
   $('ih-ok').addEventListener('click', () => $('ih').classList.add('hidden'));
   $('ih').addEventListener('click', (e) => { if (e.target === $('ih')) $('ih').classList.add('hidden'); });
 
-  setTimeout(showInstall, 1500);
+  setTimeout(showInstall, 600);
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -1132,6 +1146,10 @@
 
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', () => setTimeout(resize, 250));
+  if ('ResizeObserver' in window) {
+    new ResizeObserver(() => resize()).observe($('stage'));
+  }
+  document.addEventListener('webkitfullscreenchange', () => resize());
 
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && S.running) {

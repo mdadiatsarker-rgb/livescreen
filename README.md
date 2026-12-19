@@ -44,8 +44,9 @@ Requirements: .NET 9 SDK (only to rebuild the agent), Node.js + `npm install` in
 - Start / Stop in the HUD (or the centered Start overlay) opens and closes the session.
 - The floating `R CLICK` tab on the right edge right-clicks wherever the cursor currently points
   (long-press on the screen does the same).
-- **Install as app**: opening the page on a phone shows an Install banner. Android Chrome uses
-  the native install prompt; iOS/other browsers show Add-to-Home-Screen steps. The PWA
+- **Install as app**: every visit in a phone browser shows the Install banner (closing it only
+  hides it for that page load; the installed standalone app does not show it). Android Chrome
+  uses the native install prompt; iOS/other browsers show Add-to-Home-Screen steps. The PWA
   (`manifest.webmanifest`, `sw.js`, `icons/`) runs fullscreen with no browser chrome.
 - **Fullscreen**: `⛶ Full` hides every control so only the PC screen is visible; the small `✕`
   in the top-right corner leaves it. Zoom works in fullscreen too.
