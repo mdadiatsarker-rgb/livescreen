@@ -7,6 +7,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="RemoteDesk">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
+<link rel="icon" type="image/png" href="/icons/icon-192.png">
 <title>RemoteDesk</title>
 <style>
   :root {
@@ -21,7 +25,7 @@
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body {
-    margin: 0; height: 100%; overflow: hidden;
+    margin: 0; height: 100%; height: 100dvh; overflow: hidden;
     background: var(--bg); color: var(--text);
     font: 14px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif;
     overscroll-behavior: none;
@@ -34,6 +38,7 @@
     position: absolute; inset: 0; width: 100%; height: 100%;
     object-fit: contain; display: none; background: #05070a;
     pointer-events: none;
+    transform-origin: 50% 50%; will-change: transform;
   }
   #screen {
     position: absolute; inset: 0; width: 100%; height: 100%;
@@ -69,13 +74,21 @@
     position: fixed; left: 0; right: 0; bottom: 0;
     background: #0d1117f2;
     border-top: 1px solid var(--line);
-    padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+    padding: 0 10px calc(8px + env(safe-area-inset-bottom));
     display: grid; gap: 8px;
     transform: translateY(0); transition: transform .22s ease;
     backdrop-filter: blur(12px);
     z-index: 15;
   }
-  #bar.collapsed { transform: translateY(calc(100% - 0px)); }
+  #bar.collapsed { transform: translateY(calc(100% - 31px)); }
+  #bar-handle {
+    width: 100%; height: 31px; padding: 0; min-width: 0;
+    border: 0; border-radius: 0; background: transparent;
+    color: var(--dim); font-size: 11px; letter-spacing: .4px;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    margin-bottom: 2px;
+  }
+  #bar-handle:active { background: transparent; color: var(--text); }
 
   .row { display: flex; gap: 6px; align-items: center; overflow-x: auto; scrollbar-width: none; }
   .row::-webkit-scrollbar { display: none; }
@@ -148,6 +161,55 @@
   #side-rc small { font-size: 8px; font-weight: 600; letter-spacing: .7px; color: var(--dim); }
   #side-rc:active { background: var(--accent); border-color: var(--accent); color: #04121f; }
   #side-rc:active small { color: #04121f; }
+
+  /* full screen: only the remote PC screen, no UI chrome */
+  body.fs #hud, body.fs #bar, body.fs #side-rc, body.fs #idle,
+  body.fs #cursor, body.fs #toast, body.fs #install { display: none !important; }
+  body.fs #stage { background: #000; }
+  #fs-exit {
+    display: none; position: fixed; z-index: 60;
+    top: max(8px, env(safe-area-inset-top)); right: 8px;
+    width: 42px; height: 42px; padding: 0; min-width: 0;
+    border-radius: 12px; border: 1px solid #ffffff30;
+    background: #00000073; color: #fff; font-size: 17px; line-height: 1;
+    opacity: .28; transition: opacity .2s;
+  }
+  #fs-exit:active { opacity: 1; background: #000000b3; }
+  body.fs #fs-exit { display: block; }
+
+  /* install banner */
+  #install {
+    position: fixed; left: 10px; right: 10px; z-index: 32;
+    top: calc(46px + env(safe-area-inset-top));
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 8px 9px 10px; border-radius: 14px;
+    border: 1px solid #2b3a52; background: #0f1622f5;
+    box-shadow: 0 10px 30px #000a; backdrop-filter: blur(12px);
+  }
+  #install.hidden { display: none; }
+  #install .ic {
+    width: 36px; height: 36px; flex: none; border-radius: 9px;
+    background: #0a0f18 url('/icons/icon-192.png') center/cover;
+    border: 1px solid #22304a;
+  }
+  #install .tx { flex: 1; min-width: 0; display: grid; gap: 1px; }
+  #install .tx b { font-size: 13px; font-weight: 600; }
+  #install .tx span { font-size: 10.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #install-go { padding: 8px 13px; font-size: 12px; border-radius: 9px; background: var(--accent); border-color: var(--accent); color: #04121f; font-weight: 600; }
+  #install-x { padding: 8px; min-width: 0; background: transparent; border-color: transparent; color: var(--dim); }
+
+  #ih {
+    position: fixed; inset: 0; z-index: 70; display: grid; place-items: center;
+    background: #000000b8; padding: 24px;
+  }
+  #ih.hidden { display: none; }
+  #ih .card {
+    width: 100%; max-width: 330px; display: grid; gap: 12px;
+    background: #12161d; border: 1px solid var(--line); border-radius: 16px; padding: 18px;
+  }
+  #ih h2 { margin: 0; font-size: 16px; }
+  #ih p { margin: 0; font-size: 13px; color: var(--text); line-height: 1.5; }
+  #ih button { padding: 11px; border-radius: 10px; }
 </style>
 </head>
 <body>
@@ -158,6 +220,7 @@
 </div>
 <div id="cursor"></div>
 <button id="side-rc" aria-label="Right click"><span>R</span><small>CLICK</small></button>
+<button id="fs-exit" aria-label="Exit fullscreen">✕</button>
 
 <div id="hud">
   <span class="dot"></span>
@@ -172,10 +235,25 @@
 
 <div id="idle"><button id="idle-start">▶ Start</button></div>
 
+<div id="install" class="hidden">
+  <div class="ic"></div>
+  <div class="tx"><b>Install RemoteDesk app</b><span>Fullscreen on your home screen — one tap to open</span></div>
+  <button id="install-go">Install</button>
+  <button id="install-x" aria-label="Dismiss">✕</button>
+</div>
+
+<div id="ih" class="hidden">
+  <div class="card">
+    <h2>Install RemoteDesk</h2>
+    <p id="ih-text"></p>
+    <button id="ih-ok">Got it</button>
+  </div>
+</div>
+
 <div id="bar" class="collapsed">
+  <button id="bar-handle" aria-label="Toggle controls">▴ Controls</button>
   <div class="row">
     <button id="btn-kb">⌨ Keys</button>
-    <button id="btn-collapse">▾</button>
     <button data-key="27">Esc</button>
     <button data-key="9">Tab</button>
     <button data-key="13">⏎</button>
@@ -188,7 +266,10 @@
     <button data-key="40">↓</button>
     <button id="btn-right">R-click</button>
     <button id="btn-mid">M-click</button>
-    <button id="btn-full">⛶</button>
+    <button id="zoom-out">−</button>
+    <button id="zoom-reset">1×</button>
+    <button id="zoom-in">+</button>
+    <button id="btn-full">⛶ Full</button>
   </div>
   <div class="row">
     <div class="slider">
@@ -255,8 +336,11 @@
     pointerStart: null,
     dragging: false,
     longPress: 0,
-    moved: false
+    moved: false,
+    zoom: 1,                 // view magnification (1..5)
+    panX: 0, panY: 0         // view offset in CSS px after zooming
   };
+  const ZOOM_MAX = 5;
 
   // ---------------------------------------------------------------- connect
 
@@ -335,6 +419,7 @@
     try { S.ws?.close(); } catch {}
     S.ws = null;
     resetTransport();
+    resetZoom();
     statsEl.textContent = '';
     setStatus('stopped', false);
     updateControls();
@@ -534,6 +619,8 @@
     canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     S.dirty = true;
+    clampPan();
+    syncView();
   }
 
   function clearCanvas() {
@@ -548,17 +635,63 @@
     return { x: (cw - w) / 2, y: (ch - h) / 2, w, h };
   }
 
+  // ---------------------------------------------------------------- zoom / pan
+
+  function clampPan() {
+    if (S.zoom <= 1.001) { S.zoom = 1; S.panX = 0; S.panY = 0; return; }
+    const r = imageRect();
+    const maxX = Math.max(0, (r.w * S.zoom - canvas.clientWidth) / 2);
+    const maxY = Math.max(0, (r.h * S.zoom - canvas.clientHeight) / 2);
+    S.panX = Math.min(maxX, Math.max(-maxX, S.panX));
+    S.panY = Math.min(maxY, Math.max(-maxY, S.panY));
+  }
+
+  function syncView() {
+    video.style.transform = `translate(${S.panX}px, ${S.panY}px) scale(${S.zoom})`;
+    const label = Math.round(S.zoom * 10) / 10;
+    $('zoom-reset').textContent = (label === 1 ? '1' : label) + '×';
+    S.dirty = true;
+  }
+
+  // zoom keeping the screen point (fx, fy, CSS px inside the viewport) under the same desktop spot
+  function zoomAt(nextZoom, fx, fy) {
+    const cw = canvas.clientWidth, ch = canvas.clientHeight;
+    const r = imageRect();
+    const z0 = S.zoom;
+    const z1 = Math.min(ZOOM_MAX, Math.max(1, nextZoom));
+    if (Math.abs(z1 - z0) < 0.0005) return;
+    const bx = fx - cw / 2, by = fy - ch / 2;
+    const ux = (bx - S.panX) / (r.w * z0);
+    const uy = (by - S.panY) / (r.h * z0);
+    S.zoom = z1;
+    S.panX = bx - ux * r.w * z1;
+    S.panY = by - uy * r.h * z1;
+    clampPan();
+    syncView();
+  }
+
+  function resetZoom() {
+    S.zoom = 1; S.panX = 0; S.panY = 0;
+    clampPan();
+    syncView();
+  }
+
   function render() {
     requestAnimationFrame(render);
 
     if (S.mode !== 'webrtc' && S.dirty && S.latest) {
       S.dirty = false;
+      const cw = canvas.clientWidth, ch = canvas.clientHeight;
       const r = imageRect();
       ctx.fillStyle = '#05070a';
-      ctx.fillRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+      ctx.fillRect(0, 0, cw, ch);
+      ctx.save();
+      ctx.translate(cw / 2 + S.panX, ch / 2 + S.panY);
+      ctx.scale(S.zoom, S.zoom);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'medium';
-      ctx.drawImage(S.latest, r.x, r.y, r.w, r.h);
+      ctx.drawImage(S.latest, -r.w / 2, -r.h / 2, r.w, r.h);
+      ctx.restore();
     }
 
     const now = performance.now();
@@ -583,8 +716,9 @@
   function norm(clientX, clientY) {
     const box = canvas.getBoundingClientRect();
     const r = imageRect();
-    const x = (clientX - box.left - r.x) / r.w;
-    const y = (clientY - box.top - r.y) / r.h;
+    const cw = canvas.clientWidth, ch = canvas.clientHeight;
+    const x = ((clientX - box.left) - cw / 2 - S.panX) / (r.w * S.zoom) + 0.5;
+    const y = ((clientY - box.top) - ch / 2 - S.panY) / (r.h * S.zoom) + 0.5;
     return { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
   }
 
@@ -621,10 +755,10 @@
   }
 
   const pointers = new Map();
-  let scrollAnchor = null;
+  let gesture = null;
 
   canvas.addEventListener('pointerdown', (e) => {
-    canvas.setPointerCapture(e.pointerId);
+    try { canvas.setPointerCapture(e.pointerId); } catch {}
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (pointers.size === 1) {
@@ -634,7 +768,7 @@
       moveTo(e.clientX, e.clientY, true);
       clearTimeout(S.longPress);
       S.longPress = setTimeout(() => {
-        if (!S.moved && !S.dragging) {
+        if (!S.moved && !S.dragging && pointers.size === 1) {
           click(e.clientX, e.clientY, 2);      // long press -> right click
           S.pointerStart = null;
           if (navigator.vibrate) navigator.vibrate(18);
@@ -645,22 +779,66 @@
       if (S.dragging) { send({ t: 'b', btn: 0, down: false }); S.dragging = false; }
       S.pointerStart = null;
       const [a, b] = [...pointers.values()];
-      scrollAnchor = { y: (a.y + b.y) / 2 };
+      const box = canvas.getBoundingClientRect();
+      const mx = (a.x + b.x) / 2 - box.left;
+      const my = (a.y + b.y) / 2 - box.top;
+      gesture = {
+        mode: '',
+        d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+        mx0: mx, my0: my, lastY: my,
+        z0: S.zoom, panX0: S.panX, panY0: S.panY
+      };
     }
   }, { passive: false });
+
+  function twoFingerMove() {
+    const [a, b] = [...pointers.values()];
+    const box = canvas.getBoundingClientRect();
+    const cw = canvas.clientWidth, ch = canvas.clientHeight;
+    const r = imageRect();
+    const dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    const mx = (a.x + b.x) / 2 - box.left;
+    const my = (a.y + b.y) / 2 - box.top;
+
+    if (!gesture.mode) {
+      const ratio = dist / gesture.d0;
+      if (Math.abs(dist - gesture.d0) > 10 && Math.abs(ratio - 1) > 0.05) {
+        gesture.mode = 'pinch';
+      } else if (Math.hypot(mx - gesture.mx0, my - gesture.my0) > 10) {
+        gesture.mode = S.zoom > 1.001 ? 'pan' : 'scroll';
+      }
+    }
+
+    if (gesture.mode === 'pinch') {
+      const z1 = Math.min(ZOOM_MAX, Math.max(1, gesture.z0 * (dist / gesture.d0)));
+      // desktop point that was under the initial midpoint stays under the current midpoint
+      const ux = (gesture.mx0 - cw / 2 - gesture.panX0) / (r.w * gesture.z0);
+      const uy = (gesture.my0 - ch / 2 - gesture.panY0) / (r.h * gesture.z0);
+      S.zoom = z1;
+      S.panX = (mx - cw / 2) - ux * r.w * z1;
+      S.panY = (my - ch / 2) - uy * r.h * z1;
+      clampPan();
+      syncView();
+    } else if (gesture.mode === 'pan') {
+      S.panX = gesture.panX0 + (mx - gesture.mx0);
+      S.panY = gesture.panY0 + (my - gesture.my0);
+      clampPan();
+      syncView();
+    } else if (gesture.mode === 'scroll') {
+      const dy = gesture.lastY - my;
+      if (Math.abs(dy) > 5) {
+        send({ t: 'w', d: Math.round(dy * 3) });
+        gesture.lastY = my;
+      }
+    }
+  }
 
   canvas.addEventListener('pointermove', (e) => {
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    if (pointers.size >= 2 && scrollAnchor) {
-      const [a, b] = [...pointers.values()];
-      const y = (a.y + b.y) / 2;
-      const dy = scrollAnchor.y - y;
-      if (Math.abs(dy) > 6) {
-        send({ t: 'w', d: Math.round(dy * 3) });
-        scrollAnchor.y = y;
-      }
+    if (pointers.size >= 2 && gesture) {
+      twoFingerMove();
       return;
     }
 
@@ -692,9 +870,10 @@
         if (held < 560) click(e.clientX, e.clientY, 0);
       }
       S.pointerStart = null;
-      scrollAnchor = null;
+      gesture = null;
     } else if (pointers.size === 1) {
-      scrollAnchor = null;
+      S.pointerStart = null;
+      gesture = null;
     }
   }
 
@@ -773,16 +952,47 @@
 
   // ---------------------------------------------------------------- chrome
 
-  $('btn-collapse').addEventListener('click', () => {
-    bar.classList.toggle('collapsed');
-    $('btn-collapse').textContent = bar.classList.contains('collapsed') ? '▴' : '▾';
+  $('bar-handle').addEventListener('click', () => {
+    const open = bar.classList.contains('collapsed');
+    bar.classList.toggle('collapsed', !open);
+    $('bar-handle').textContent = open ? '▾ Controls' : '▴ Controls';
   });
 
-  $('btn-full').addEventListener('click', async () => {
-    try {
-      if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
-      else await document.exitFullscreen();
-    } catch { toast('fullscreen blocked'); }
+  $('zoom-in').addEventListener('click', () => {
+    zoomAt(S.zoom * 1.5, canvas.clientWidth / 2, canvas.clientHeight / 2);
+  });
+  $('zoom-out').addEventListener('click', () => {
+    zoomAt(S.zoom / 1.5, canvas.clientWidth / 2, canvas.clientHeight / 2);
+  });
+  $('zoom-reset').addEventListener('click', () => resetZoom());
+
+  let fsNative = false;
+  function enterFs() {
+    document.body.classList.add('fs');
+    const el = document.documentElement;
+    if (el.requestFullscreen && !document.fullscreenElement) {
+      el.requestFullscreen({ navigationUI: 'hide' })
+        .then(() => { fsNative = true; })
+        .catch(() => {});
+    }
+  }
+  function exitFs() {
+    document.body.classList.remove('fs');
+    fsNative = false;
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  }
+  $('btn-full').addEventListener('click', enterFs);
+  $('fs-exit').addEventListener('click', exitFs);
+  document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement) {
+      fsNative = true;
+      document.body.classList.add('fs');
+    } else if (document.body.classList.contains('fs')) {
+      fsNative = false;
+      document.body.classList.remove('fs');
+    }
   });
 
   let qTimer = 0;
@@ -800,6 +1010,70 @@
   $('btn-start').addEventListener('click', startSession);
   $('idle-start').addEventListener('click', startSession);
   $('btn-stop').addEventListener('click', stopSession);
+
+  // ---------------------------------------------------------------- install (PWA)
+
+  let deferredInstall = null;
+  const INSTALL_SNOOZE_MS = 3 * 24 * 3600 * 1000;
+
+  function installDismissed() {
+    const t = +(localStorage.getItem('rd.install.hide') || 0);
+    return t > 0 && Date.now() - t < INSTALL_SNOOZE_MS;
+  }
+  function isStandalone() {
+    return (window.matchMedia && (matchMedia('(display-mode: standalone)').matches ||
+            matchMedia('(display-mode: fullscreen)').matches)) || navigator.standalone === true;
+  }
+  function isMobileDevice() {
+    return /Android|iPhone|iPad|iPod|Mobile|SamsungBrowser|Opera Mini|MiuiBrowser/i.test(navigator.userAgent || '') ||
+           ((navigator.maxTouchPoints || 0) > 1 && window.matchMedia && matchMedia('(pointer: coarse)').matches);
+  }
+  function hideInstall(save) {
+    $('install').classList.add('hidden');
+    if (save) localStorage.setItem('rd.install.hide', String(Date.now()));
+  }
+  function showInstall() {
+    if (!isMobileDevice() || isStandalone() || installDismissed()) return;
+    $('install').classList.remove('hidden');
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredInstall = e;
+    showInstall();
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstall = null;
+    hideInstall(true);
+    toast('app installed');
+  });
+
+  $('install-x').addEventListener('click', () => hideInstall(true));
+  $('install-go').addEventListener('click', async () => {
+    if (deferredInstall) {
+      try {
+        deferredInstall.prompt();
+        const choice = await deferredInstall.userChoice;
+        deferredInstall = null;
+        if (choice && choice.outcome === 'accepted') { hideInstall(true); return; }
+        return;
+      } catch {}
+    }
+    const ua = navigator.userAgent || '';
+    const ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+    $('ih-text').textContent = ios
+      ? 'Tap Share → "Add to Home Screen" → "Add". Then open RemoteDesk from your home screen — it runs fullscreen.'
+      : 'Open the ⋮ menu in Chrome → "Install app" (or "Add to Home screen") → "Install". Then open RemoteDesk from your home screen — it runs fullscreen.';
+    $('ih').classList.remove('hidden');
+  });
+  $('ih-ok').addEventListener('click', () => $('ih').classList.add('hidden'));
+  $('ih').addEventListener('click', (e) => { if (e.target === $('ih')) $('ih').classList.add('hidden'); });
+
+  setTimeout(showInstall, 1500);
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  }
 
   // ---------------------------------------------------------------- boot
 

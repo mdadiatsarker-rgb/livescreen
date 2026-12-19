@@ -44,6 +44,17 @@ Requirements: .NET 9 SDK (only to rebuild the agent), Node.js + `npm install` in
 - Start / Stop in the HUD (or the centered Start overlay) opens and closes the session.
 - The floating `R CLICK` tab on the right edge right-clicks wherever the cursor currently points
   (long-press on the screen does the same).
+- **Install as app**: opening the page on a phone shows an Install banner. Android Chrome uses
+  the native install prompt; iOS/other browsers show Add-to-Home-Screen steps. The PWA
+  (`manifest.webmanifest`, `sw.js`, `icons/`) runs fullscreen with no browser chrome.
+- **Fullscreen**: `⛶ Full` hides every control so only the PC screen is visible; the small `✕`
+  in the top-right corner leaves it. Zoom works in fullscreen too.
+- **Zoom**: pinch with two fingers (zooms around the pinch point), or expand `▴ Controls` and
+  use `−` / `1×` / `+` (1×–5×). Two-finger drag pans the zoomed view; at 1× two-finger drag
+  scrolls the PC. Mouse/touch input maps correctly through the zoom and pan.
+- **Scroll / drag**: one finger moves the mouse, tap = left click, long-press = right click,
+  drag = left-button drag; two-finger drag scrolls the PC at 1×. The bottom handle `▴ Controls`
+  opens keys, right/middle click, zoom, fullscreen, quality and FPS sliders.
 
 Status line shows `live · rtc` when WebRTC is flowing, `live · relay` when on the JPEG
 fallback. Input always goes over the relay WebSocket regardless of video path.
