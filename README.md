@@ -52,9 +52,11 @@ Requirements: .NET 9 SDK (only to rebuild the agent), Node.js + `npm install` in
 - **Zoom**: pinch with two fingers (zooms around the pinch point), or expand `▴ Controls` and
   use `−` / `1×` / `+` (1×–5×). Two-finger drag pans the zoomed view; at 1× two-finger drag
   scrolls the PC. Mouse/touch input maps correctly through the zoom and pan.
-- **Scroll / drag**: one finger moves the mouse, tap = left click, long-press = right click,
-  drag = left-button drag; two-finger drag scrolls the PC at 1×. The bottom handle `▴ Controls`
-  opens keys, right/middle click, zoom, fullscreen, quality and FPS sliders.
+- **Scroll / drag**: one finger moves the mouse, tap = left click, double-tap = double click
+  (both clicks land on the same PC point), long-press = right click, drag = left-button drag;
+  two-finger drag scrolls the PC at 1×. The bottom handle `▴ Controls` opens keys,
+  `D-click`/`R-click`/`M-click` (at the last cursor point), zoom, fullscreen, quality and FPS
+  sliders.
 
 Status line shows `live · rtc` when WebRTC is flowing, `live · relay` when on the JPEG
 fallback. Input always goes over the relay WebSocket regardless of video path.

@@ -266,6 +266,7 @@
     <button data-key="40">↓</button>
     <button id="btn-right">R-click</button>
     <button id="btn-mid">M-click</button>
+    <button id="btn-dbl">D-click</button>
     <button id="zoom-out">−</button>
     <button id="zoom-reset">1×</button>
     <button id="zoom-in">+</button>
@@ -337,6 +338,7 @@
     dragging: false,
     longPress: 0,
     moved: false,
+    lastTap: null,           // previous quick tap, used to pair into a double click
     zoom: 1,                 // view magnification (1..5)
     panX: 0, panY: 0         // view offset in CSS px after zooming
   };
@@ -750,6 +752,11 @@
     setTimeout(() => send({ t: 'b', btn, down: false }), 45);
   }
 
+  function dblClickAt(p) {
+    clickAt(p, 0);
+    setTimeout(() => clickAt(p, 0), 120);   // second press inside the double-click window, same point
+  }
+
   function click(clientX, clientY, btn) {
     clickAt(norm(clientX, clientY), btn);
   }
@@ -769,6 +776,7 @@
       clearTimeout(S.longPress);
       S.longPress = setTimeout(() => {
         if (!S.moved && !S.dragging && pointers.size === 1) {
+          S.lastTap = null;
           click(e.clientX, e.clientY, 2);      // long press -> right click
           S.pointerStart = null;
           if (navigator.vibrate) navigator.vibrate(18);
@@ -776,6 +784,7 @@
       }, 560);
     } else if (pointers.size === 2) {
       clearTimeout(S.longPress);
+      S.lastTap = null;
       if (S.dragging) { send({ t: 'b', btn: 0, down: false }); S.dragging = false; }
       S.pointerStart = null;
       const [a, b] = [...pointers.values()];
@@ -847,6 +856,7 @@
       const dy = e.clientY - S.pointerStart.y;
       if (!S.moved && Math.hypot(dx, dy) > 8) {
         S.moved = true;
+        S.lastTap = null;
         clearTimeout(S.longPress);
         send({ t: 'b', btn: 0, down: true });
         S.dragging = true;
@@ -867,7 +877,19 @@
         S.dragging = false;
       } else if (S.pointerStart && !S.moved) {
         const held = performance.now() - S.pointerStart.t;
-        if (held < 560) click(e.clientX, e.clientY, 0);
+        if (held < 560) {
+          const now = performance.now();
+          const last = S.lastTap;
+          if (last && now - last.t < 320 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 26) {
+            S.lastTap = null;
+            // second quick tap = double click on the first tap's desktop point
+            clickAt(last.p, 0);
+          } else {
+            const p = norm(e.clientX, e.clientY);
+            clickAt(p, 0);
+            S.lastTap = { t: now, x: e.clientX, y: e.clientY, p };
+          }
+        }
       }
       S.pointerStart = null;
       gesture = null;
@@ -949,6 +971,7 @@
   });
   $('btn-right').addEventListener('click', () => clickAt(S.at, 2));
   $('btn-mid').addEventListener('click', () => clickAt(S.at, 1));
+  $('btn-dbl').addEventListener('click', () => dblClickAt(S.at));
 
   // ---------------------------------------------------------------- chrome
 
