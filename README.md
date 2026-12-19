@@ -87,6 +87,30 @@ switches that viewer to JPEG frames on the relay socket. A viewer reporting
 Hosts: `127.0.0.1:8443` LAN only. For WAN beyond the quick tunnel, point `server` at a
 public relay with `TLS_CERT`/`TLS_KEY` (or an `https://` reverse proxy with WS upgrade).
 
+## Deploy the relay (Render)
+
+The relay is also the phone web app, so hosting it gives a permanent `https://...` URL.
+
+Render "New Web Service" values:
+
+| Field | Value |
+|---|---|
+| Root Directory | `server` |
+| Build Command | `yarn` |
+| Start Command | `yarn start` |
+| Env var | `RD_KEY` = your current key (`server/key.txt` on the PC) |
+
+`PORT` is read from the environment, so Render's port binding just works. Set `RD_KEY`
+explicitly: without it the relay generates a fresh `key.txt` on every boot and the PC
+agent stops matching. Then point the agent at the service:
+
+```json
+{ "server": "wss://<your-service>.onrender.com/ws", "key": "<RD_KEY>", "fps": 30, "quality": 55, "maxWidth": 1280, "monitor": -1 }
+```
+
+`render.yaml` in the repo root encodes the same settings (Blueprint deploy). On Render's
+free plan the service sleeps when idle; WebRTC reconnects on the next Start.
+
 ## Logs
 
 - Agent: `%APPDATA%\RemoteDesk\agent.log`

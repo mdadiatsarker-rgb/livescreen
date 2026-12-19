@@ -1,0 +1,15 @@
+# Render blueprint: the relay doubles as the phone web app host.
+# Deploy: New + -> Blueprint -> this repo, then set RD_KEY to your agent key.
+services:
+  - type: web
+    name: livescreen
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: yarn
+    startCommand: yarn start
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: RD_KEY
+        sync: false   # set in the Render dashboard: same key as the PC agent
