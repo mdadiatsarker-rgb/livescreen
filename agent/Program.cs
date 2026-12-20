@@ -92,7 +92,7 @@ internal static class Win32
     public const int COLORONCOLOR = 3;
     public const int SRCINVERT = 0x00660046;
     [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
-    [DllImport("user32.dll")] public static extern uint SendInput(uint count, INPUT[] inputs, int size);
+    [DllImport("user32.dll", SetLastError = true)] public static extern uint SendInput(uint count, INPUT[] inputs, int size);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int MessageBoxW(IntPtr hwnd, string text, string caption, uint type);
 
@@ -313,7 +313,9 @@ internal sealed class InputInjector
         var inputs = new List<Win32.INPUT>(vks.Length * 2);
         foreach (var vk in vks) inputs.Add(KeyInput(vk, down: true));
         for (int i = vks.Length - 1; i >= 0; i--) inputs.Add(KeyInput(vks[i], down: false));
-        Send(inputs.ToArray());
+        var arr = inputs.ToArray();
+        uint sent = Win32.SendInput((uint)arr.Length, arr, Marshal.SizeOf<Win32.INPUT>());
+        if (sent != arr.Length) Program.Log($"combo sendinput {sent}/{arr.Length} err={Marshal.GetLastWin32Error()}");
     }
 
     public void Press(int vk) => Combo(vk);
@@ -968,6 +970,7 @@ internal static class Program
     private static void RunAction(string a, InputInjector injector)
     {
         const int VK_LWIN = 0x5B, VK_ALT = 0x12, VK_F4 = 0x73, VK_CTRL = 0x11;
+        Log($"act {a}");
         switch (a)
         {
             case "winr": injector.Combo(VK_LWIN, 0x52); break;            // Win+R  Run dialog

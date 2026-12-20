@@ -579,6 +579,7 @@
     if (S.mode === 'webrtc') return;
     S.mode = 'webrtc';
     S.hostUp = true;
+    S.lastQ = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality().totalVideoFrames : 0;
     video.style.display = 'block';
     clearCanvas();
     S.latest?.close?.(); S.latest = null;
@@ -727,10 +728,19 @@
     const now = performance.now();
     if (now - S.statAt > 1000) {
       const secs = (now - S.statAt) / 1000;
-      const fps = (S.frames / secs).toFixed(0);
+      // WebRTC fps from the decoder's own frame counter: rVFC under-reports whenever the
+      // compositor throttles presentation, which made a healthy 30 fps stream read "1 fps".
+      let fps = S.frames / secs;
+      if (S.mode === 'webrtc') {
+        const q = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null;
+        if (q) {
+          fps = (q.totalVideoFrames - (S.lastQ || 0)) / secs;
+          S.lastQ = q.totalVideoFrames;
+        }
+      }
       if (!S.hostUp) statsEl.textContent = '';
-      else if (S.mode === 'webrtc') statsEl.textContent = `rtc · ${fps} fps`;
-      else statsEl.textContent = `relay · ${fps} fps · ${(S.bytes / 1024 / secs).toFixed(0)} KB/s`;
+      else if (S.mode === 'webrtc') statsEl.textContent = `rtc · ${fps.toFixed(0)} fps`;
+      else statsEl.textContent = `relay · ${fps.toFixed(0)} fps · ${(S.bytes / 1024 / secs).toFixed(0)} KB/s`;
       S.frames = 0; S.bytes = 0; S.statAt = now;
 
       // stale WebRTC video -> drop to relay
