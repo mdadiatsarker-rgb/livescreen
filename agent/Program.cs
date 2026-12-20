@@ -306,6 +306,29 @@ internal sealed class InputInjector
         });
     }
 
+    /// Press a modifier combo in one atomic SendInput batch: mods down, key down/up, mods up in reverse.
+    public void Combo(params int[] vks)
+    {
+        if (vks.Length == 0) return;
+        var inputs = new List<Win32.INPUT>(vks.Length * 2);
+        foreach (var vk in vks) inputs.Add(KeyInput(vk, down: true));
+        for (int i = vks.Length - 1; i >= 0; i--) inputs.Add(KeyInput(vks[i], down: false));
+        Send(inputs.ToArray());
+    }
+
+    public void Press(int vk) => Combo(vk);
+
+    private static Win32.INPUT KeyInput(int vk, bool down)
+    {
+        uint flags = down ? 0u : Win32.KEYEVENTF_KEYUP;
+        if (ExtendedKeys.Contains(vk)) flags |= Win32.KEYEVENTF_EXTENDEDKEY;
+        return new Win32.INPUT
+        {
+            type = Win32.INPUT_KEYBOARD,
+            u = new Win32.INPUTUNION { ki = new Win32.KEYBDINPUT { wVk = (ushort)vk, dwFlags = flags } }
+        };
+    }
+
     public void Text(string s)
     {
         foreach (var ch in s)
@@ -634,8 +657,15 @@ internal static class Program
             var stage = new Stopwatch();
             var statSw = Stopwatch.StartNew();
             long statFrames = 0;
-            double capMs = 0, encMs = 0;
+            double capMs = 0, encMs = 0, sendMs = 0;
             int announcedW = 0, announcedH = 0, announcedFrames = 0;
+
+            // RTP timestamps must track the wall clock, not a fixed 1/30 step. A dropped capture
+            // or a slow encode would otherwise shrink the media clock, the receiver's jitter buffer
+            // would drift seconds behind, and Chrome would start discarding frames -> fps collapse.
+            var mediaClock = Stopwatch.StartNew();
+            double lastMediaMs = 0;
+            int lastConnected = 0;
 
             while (!cts.IsCancellationRequested && ws.State == WebSocketState.Open && state.Alive)
             {
@@ -691,7 +721,10 @@ internal static class Program
                 capMs += frame.CapMs;
 
                 const int fps = 30; // fixed 30 fps ceiling, never faster
-                var duration = (uint)Math.Max(1, 90000 / fps);
+                var nowMs = mediaClock.Elapsed.TotalMilliseconds;
+                var deltaMs = Math.Clamp(nowMs - lastMediaMs, 1000.0 / 60.0, 300.0);
+                lastMediaMs = nowMs;
+                var duration = (uint)Math.Max(1, Math.Round(deltaMs * 90.0));
 
                 // VP8 over WebRTC: encode once, send the same payload to every connected peer
                 byte[]? encoded = null;
@@ -713,10 +746,13 @@ internal static class Program
                     if (encoded != null)
                     {
                         bool sentAny = false;
+                        int connected = 0;
+                        stage.Restart();
                         foreach (var kv in state.Links)
                         {
                             var link = kv.Value;
                             if (!link.Connected) continue;
+                            connected++;
                             if (link.SendEncoded(encoded, duration))
                             {
                                 sentAny = true;
@@ -724,14 +760,19 @@ internal static class Program
                                     Log($"webrtc stream {frame.W}x{frame.H} q={state.Quality} target={fps}fps {kbps}kbps -> viewer {link.ViewerId}");
                             }
                         }
+                        sendMs += stage.Elapsed.TotalMilliseconds;
+                        // a peer that just came up has no reference frame -> emit an IDR now
+                        if (connected > lastConnected) encoder.RequestKeyFrame();
+                        lastConnected = connected;
+
                         if (sentAny) statFrames++;
                         if (statSw.ElapsedMilliseconds >= 5000)
                         {
                             var realFps = statFrames * 1000.0 / statSw.ElapsedMilliseconds;
                             var n = Math.Max(1, statFrames);
-                            Log($"stream {frame.W}x{frame.H} fps={realFps:0.0} target={fps} {kbps}kbps links={state.Links.Count} fb={state.Fallback.Count} cap={capMs / n:0.0}ms enc={encMs / n:0.0}ms");
+                            Log($"stream {frame.W}x{frame.H} fps={realFps:0.0} target={fps} {kbps}kbps links={state.Links.Count} fb={state.Fallback.Count} cap={capMs / n:0.0}ms enc={encMs / n:0.0}ms snd={sendMs / n:0.0}ms");
                             statFrames = 0;
-                            capMs = 0; encMs = 0;
+                            capMs = 0; encMs = 0; sendMs = 0;
                             statSw.Restart();
                         }
                     }
@@ -907,6 +948,9 @@ internal static class Program
                 case "txt":
                     injector.Text(r.GetProperty("s").GetString() ?? "");
                     break;
+                case "act":
+                    RunAction(r.TryGetProperty("a", out var aEl) ? aEl.GetString() ?? "" : "", injector);
+                    break;
                 case "q":
                     state.Quality = Math.Clamp(r.GetProperty("v").GetInt32(), 20, 95);
                     break;
@@ -919,6 +963,33 @@ internal static class Program
             }
         }
         catch { /* malformed command from the wire -> drop it */ }
+    }
+
+    private static void RunAction(string a, InputInjector injector)
+    {
+        const int VK_LWIN = 0x5B, VK_ALT = 0x12, VK_F4 = 0x73, VK_CTRL = 0x11;
+        switch (a)
+        {
+            case "winr": injector.Combo(VK_LWIN, 0x52); break;            // Win+R  Run dialog
+            case "wine": injector.Combo(VK_LWIN, 0x45); break;            // Win+E  File Explorer
+            case "wind": injector.Combo(VK_LWIN, 0x44); break;            // Win+D  show desktop
+            case "altf4": injector.Combo(VK_ALT, VK_F4); break;           // Alt+F4 close window
+            case "shot": injector.Press(0x2C); break;                     // PrtScn -> screenshot on PC clipboard
+            case "copy": injector.Combo(VK_CTRL, 0x43); break;            // Ctrl+C
+            case "paste": injector.Combo(VK_CTRL, 0x56); break;           // Ctrl+V
+            case "cut": injector.Combo(VK_CTRL, 0x58); break;             // Ctrl+X
+            case "shutdown":
+                Log("act: shutdown");
+                try
+                {
+                    Process.Start(new ProcessStartInfo("shutdown", "/s /t 0")
+                    {
+                        CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden
+                    });
+                }
+                catch (Exception ex) { Log("shutdown failed: " + ex.Message); }
+                break;
+        }
     }
 
     private static int GetInt(JsonElement r, string name) =>

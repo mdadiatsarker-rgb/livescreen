@@ -145,7 +145,12 @@ internal sealed unsafe class SharedVp8Encoder : IDisposable
     private int _w, _h, _kbps, _frameIndex;
     private long _pts;
     private bool _disposed;
+    private volatile bool _wantKeyFrame;
     private readonly ArrayBufferWriter<byte> _i420 = new(4 << 20);
+
+    /// Next Encode() call emits an IDR. A viewer that just finished ICE/DTLS needs one
+    /// immediately — otherwise it waits up to KeyFrameEvery frames staring at nothing.
+    public void RequestKeyFrame() => _wantKeyFrame = true;
 
     public byte[]? Encode(byte[] bgr, int w, int h, int kbps)
     {
@@ -167,7 +172,9 @@ internal sealed unsafe class SharedVp8Encoder : IDisposable
         fixed (byte* data = span)
         {
             vpx_img_wrap(_img, ImgFmtI420, (uint)w, (uint)h, 1, (IntPtr)data);
-            int flags = (_frameIndex == 0 || _frameIndex % KeyFrameEvery == 0) ? FlagForceKf : 0;
+            bool keyFrame = _frameIndex == 0 || _frameIndex % KeyFrameEvery == 0;
+            if (_wantKeyFrame) { _wantKeyFrame = false; keyFrame = true; }
+            int flags = keyFrame ? FlagForceKf : 0;
             int rc = vpx_codec_encode(_ctx, _img, _pts++, 1, flags, DeadlineRealtime);
             if (rc != VpxOk) return null;
         }

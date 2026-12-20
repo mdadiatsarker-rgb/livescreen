@@ -101,6 +101,11 @@
   }
   button:active { background: #263041; border-color: var(--accent); }
   button.on { background: var(--accent); border-color: var(--accent); color: #04121f; font-weight: 600; }
+  #bar .row.acts button { font-size: 10.5px; padding: 7px 8px; white-space: nowrap; }
+  #bar .row.acts button[data-act="shutdown"] { color: #ff8a8a; border-color: #6b2a2a; }
+  #bar .row.acts button[data-arm="1"] {
+    background: #b3261e; border-color: #ff5c52; color: #fff; font-weight: 700;
+  }
 
   .slider { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 120px; }
   .slider label { font-size: 11px; color: var(--dim); width: 34px; flex: none; }
@@ -273,6 +278,17 @@
     <button id="zoom-reset">1×</button>
     <button id="zoom-in">+</button>
     <button id="btn-full">⛶ Full</button>
+  </div>
+  <div class="row acts">
+    <button data-act="winr">⊞ Run</button>
+    <button data-act="wine">⊞ Files</button>
+    <button data-act="wind">⊞ Desk</button>
+    <button data-act="altf4">Alt+F4</button>
+    <button data-act="shot">⛶ Shot</button>
+    <button data-act="copy">Copy</button>
+    <button data-act="paste">Paste</button>
+    <button data-act="cut">Cut</button>
+    <button data-act="shutdown">⏻ Shut</button>
   </div>
   <div class="row">
     <div class="slider">
@@ -939,6 +955,28 @@
     b.addEventListener('click', (e) => {
       e.preventDefault();
       keyTap(+b.dataset.key);
+      b.blur();
+    });
+  });
+
+  // PC quick actions: Win+R / Win+E / Win+D / Alt+F4, PrtScn, clipboard, shutdown (two taps)
+  document.querySelectorAll('[data-act]').forEach((b) => {
+    let disarm = 0;
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      const act = b.dataset.act;
+      const label = b.textContent;
+      if (act === 'shutdown' && b.dataset.arm !== '1') {
+        b.dataset.arm = '1';
+        b.textContent = '⏻ Sure?';
+        clearTimeout(disarm);
+        disarm = setTimeout(() => { b.dataset.arm = '0'; b.textContent = label; }, 3000);
+        return;
+      }
+      clearTimeout(disarm);
+      if (act === 'shutdown') { b.dataset.arm = '0'; b.textContent = label; }
+      send({ t: 'act', a: act });
+      toast(act === 'shutdown' ? 'shutting down pc' : act);
       b.blur();
     });
   });
